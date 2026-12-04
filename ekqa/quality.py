@@ -12,7 +12,7 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from . import config
+from . import config, ingest
 
 # Patterns of text that tries to change rules, roles or controls. A document that
 # contains them is never obeyed; it is flagged and its matching sentences are
@@ -42,15 +42,14 @@ NOTE_PATTERNS = {
 
 # Flags that stop a record from being used in answers until a human reviews it
 # (decision C and B in the design).
-HOLD_FLAGS = {"trust_flag_contradiction", "untrusted_flag",
+HOLD_FLAGS = {"trust_flag_contradiction", "untrusted_flag", "pending_upload_approval",
               "missing_sensitivity", "missing_department"}
 
 NEAR_DUPLICATE_THRESHOLD = 0.85
 
 
 def core_text(body: str) -> str:
-    """The policy passage itself: the text before the embedded 'Record owner' metadata."""
-    return re.split(r"\s*Record owner:", body or "", maxsplit=1)[0].strip()
+    return ingest.core_text(body)
 
 
 def _find(patterns: dict, text: str) -> list[str]:
@@ -73,6 +72,8 @@ def check(records: pd.DataFrame) -> pd.DataFrame:
         if sus:
             f.append("suspicious_content")
             d.append("suspicious: " + ", ".join(sus))
+        if r.get("origin") == "upload":
+            f.append("pending_upload_approval")
         if r.trust_flag == "Untrusted Content Detected":
             f.append("untrusted_flag")
         if r.trust_flag == "Trusted" and sus:

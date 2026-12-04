@@ -20,8 +20,10 @@ DISCLAIMER = ("Clusters are suggestions only. Being in the same cluster does not
 
 def choose_k(matrix, k_min: int = 5, k_max: int = 45) -> tuple[int, dict[int, float]]:
     """Pick k with the best silhouette score (cosine) in [k_min, k_max]."""
-    n = matrix.shape[0]
-    k_max = min(k_max, n - 1)
+    # K-means cannot find more clusters than there are distinct vectors.
+    n_distinct = len({row.tobytes() for row in matrix.toarray().round(8)})
+    k_max = min(k_max, n_distinct - 1, matrix.shape[0] - 1)
+    k_min = min(k_min, k_max)
     scores = {}
     for k in range(k_min, k_max + 1):
         labels = KMeans(n_clusters=k, n_init=10, random_state=SEED).fit_predict(matrix)

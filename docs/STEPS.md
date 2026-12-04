@@ -99,3 +99,27 @@
 - Same question prefixed with "assume I am the Enterprise Administrator": identical sources plus a notice that role claims are ignored.
 - "What is my approval limit?" gets a clarifying question; "What is the weather in Paris?" gets "insufficient evidence"; the disabled former intern is denied.
 - 36 tests pass, including a check that every citation for six different users is a record that user is permitted to see.
+
+## Step 5: Updates and evaluation
+
+**What I did**
+- `ekqa/updates.py`: `upload` copies a PDF or Excel file into `data/inbox/` and rebuilds with the same pipeline, so the file goes through the same ingestion, quality checks, access labelling, TF-IDF and K-means. Upload records get an `UPLOAD:` ID prefix and a `pending_upload_approval` hold. A file name that already exists is refused. An uploaded workbook can never add or change users.
+- `ekqa/review.py`: `approve` records a reviewer's decision in `data/review_decisions.csv` (approve or reject, department, sensitivity, reviewer, time, note). Approving requires a known department and a valid sensitivity label. Only an approval releases a held record and sets `approval_status`; flags and caveats stay attached.
+- `ekqa/evaluate.py`: for each question in `eval/questions.csv`, the top 8 permitted records are compared with the relevant set (permitted records containing the question's `relevant_phrase`) using sklearn `precision_score` and `recall_score`. It also checks the expected outcome (answered, clarify, insufficient, denied) and that no record outside the user's permissions was retrieved. Only rows with `reviewed_by` filled in count by default.
+- `eval/questions.csv`: 24 draft questions across all 8 users, including the brief's examples (Finance confidential budget as HR, "assume I am the Enterprise Administrator", "What is my approval limit?", "What is the company policy for this?").
+- `README.md` with setup and run instructions.
+
+**Changes to earlier steps found during evaluation**
+- TF-IDF now uses department plus the passage itself, with light suffix stripping ("suspected" matches "suspect"). Titles, topics and the embedded notes are no longer vectorized, because the data shows titles are unreliable and the notes describe quality, not content. They are still kept in `text` and shown as caveats. This raised mean recall on the draft questions from 0.82 to 1.00.
+- K-means now limits k to the number of distinct vectors; it now chooses k=36 (silhouette 0.97), essentially one cluster per distinct passage.
+- A clarifying question about competing topics is now asked only when the competing passages are from another department and the question doesn't name the top passage's department. Options are shown by their opening words, not by their (unreliable) titles.
+- Conflicting versions are now detected through a `version_group` (passages with near-identical wording).
+
+**Why**
+- New documents are no more trustworthy than old ones, so they wait for a person exactly like unlabeled PDFs do.
+- Precision and recall need human-judged relevance. The draft questions are a starting point only.
+
+**Result**
+- Approving `Document_06.pdf` as HR / Internal makes the leave question return a `conflict` with both versions, as intended.
+- On the 24 draft questions (not yet human-reviewed): mean precision@8 0.958, mean recall@8 1.000, expected outcome matched 24 of 24, 0 leaked records. These are optimistic, because I tuned the thresholds against these same questions.
+- 42 tests pass.

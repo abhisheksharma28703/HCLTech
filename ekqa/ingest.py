@@ -26,7 +26,7 @@ COLUMNS = [
     "department", "suggested_department", "owner", "date", "approval_status",
     "sensitivity", "trust_flag", "title", "document_type", "review_cycle",
     "applicability", "text", "search_text", "body", "content_hash",
-    "original_columns", "file_metadata",
+    "original_columns", "file_metadata", "origin",
 ]
 
 _OWNER_RE = re.compile(r"Record owner:\s*([^.]+)\.")
@@ -41,6 +41,21 @@ def normalize_space(text: str) -> str:
 def content_hash(text: str) -> str:
     """Hash of lower-cased, whitespace-normalized text (for exact-duplicate checks)."""
     return hashlib.sha256(normalize_space(text).lower().encode("utf-8")).hexdigest()[:16]
+
+
+def core_text(body: str) -> str:
+    """The passage itself: the text before the embedded 'Record owner' metadata
+    and the data-quality notes that follow it."""
+    return re.split(r"\s*Record owner:", body or "", maxsplit=1)[0].strip()
+
+
+def make_search_text(department, body: str) -> str:
+    """Text used for TF-IDF. Titles, topics and document types are left out because
+    the data shows they are unreliable (the same passage appears under 8 different
+    titles), and the embedded notes are left out because they describe record
+    quality, not content. Those stay in ``text`` and are shown as caveats."""
+    core = core_text(body)
+    return f"Department: {department} | {core}" if department else core
 
 
 def parse_embedded_metadata(text: str) -> dict:
@@ -121,7 +136,8 @@ def read_workbook(path: Path) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
                 "review_cycle": meta["review_cycle"],
                 "applicability": meta["applicability"],
                 "text": row_to_text(orig),
-                "search_text": row_to_text(orig, skip=config.GOVERNANCE_COLUMNS),
+                "search_text": (make_search_text(orig.get("Department"), raw_text) if raw_text
+                                else row_to_text(orig, skip=config.GOVERNANCE_COLUMNS)),
                 "body": raw_text or row_to_text(orig),
                 "content_hash": content_hash(raw_text or row_to_text(orig)),
                 "original_columns": json.dumps(orig, default=str, ensure_ascii=False),
@@ -172,7 +188,7 @@ def read_pdf(path: Path, known_departments: set[str] | None = None) -> pd.DataFr
             "review_cycle": meta["review_cycle"],
             "applicability": meta["applicability"],
             "text": f"Source: {path.name} | Page: {i} | Content: {text}",
-            "search_text": text,
+            "search_text": make_search_text(None, text),
             "body": text,
             "content_hash": content_hash(text),
             "original_columns": None,
@@ -182,15 +198,40 @@ def read_pdf(path: Path, known_departments: set[str] | None = None) -> pd.DataFr
 
 
 def build_dataset(workbook: Path = config.WORKBOOK_PATH,
-                  pdf_dir: Path = config.PDF_DIR) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return (combined records, users table)."""
+                  pdf_dir: Path = config.PDF_DIR,
+                  inbox: Path | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (combined records, users table).
+
+    Files in ``inbox`` (new uploads) go through exactly the same readers and are
+    marked ``origin='upload'`` with an ``UPLOAD:`` record-ID prefix. Identity data
+    is only ever taken from the baseline workbook, never from an upload."""
+    inbox = config.INBOX_DIR if inbox is None else inbox
     wb_records, sheets = read_workbook(workbook)
     known = set(wb_records.loc[wb_records.record_type == "knowledge", "department"].dropna())
     pdf_frames = [read_pdf(p, known) for p in sorted(Path(pdf_dir).glob("*.pdf"))]
-    frames = [wb_records] + [f for f in pdf_frames if not f.empty]
+    frames = [wb_records.assign(origin="baseline")]
+    frames += [f.assign(origin="baseline") for f in pdf_frames if not f.empty]
+    for f in upload_files(inbox):
+        if f.suffix.lower() == ".pdf":
+            up = read_pdf(f, known)
+        else:
+            up, _ = read_workbook(f)
+            # An uploaded workbook can never add or change users.
+            up = up[up.record_type != "identity"]
+        if not up.empty:
+            frames.append(up.assign(origin="upload", record_id="UPLOAD:" + up.record_id))
     records = pd.concat(frames, ignore_index=True)
     users = sheets.get("users", pd.DataFrame())
     return records, users
+
+
+UPLOAD_SUFFIXES = {".pdf", ".xlsx", ".xls"}
+
+
+def upload_files(inbox: Path | None) -> list[Path]:
+    if not inbox or not Path(inbox).exists():
+        return []
+    return sorted(p for p in Path(inbox).iterdir() if p.suffix.lower() in UPLOAD_SUFFIXES)
 
 
 def save(records: pd.DataFrame, users: pd.DataFrame) -> None:

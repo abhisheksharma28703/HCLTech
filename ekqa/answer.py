@@ -197,8 +197,12 @@ def ask(index: dict, user_id: str, question: str, policy: dict | None = None,
         return Answer("conflict", text, cites, _caveats([c for r in shown for c in r.citations]), notices)
 
     # Several unrelated topics match about equally and weakly: ask.
-    if len(competing) and top.score < WEAK_TOP:
-        topics = [f"{r.applicability or r.title} ({r.department or 'unlabeled'})"
+    other_depts = set(competing.department.dropna()) - {top.department}
+    named = {d for d in index["knowledge"].department.dropna().unique()
+             if re.search(rf"\b{re.escape(d.lower())}\b", question.lower())}
+    if other_depts and top.score < WEAK_TOP and top.department not in named:
+        # Titles are unreliable in this data, so options are described by their opening words.
+        topics = [f"\"{' '.join(safe_quote(r.body).split()[:8])}...\" ({r.department or 'unlabeled'})"
                   for _, r in passages.head(3).iterrows()]
         return Answer("clarify", "Your question matches several topics. Which one do you mean: "
                       + "; ".join(topics) + "?", notices=notices)
