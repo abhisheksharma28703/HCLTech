@@ -74,3 +74,28 @@
 
 - The brief's example works as intended: the HR employee sees only Public Internal Finance records, never Finance Confidential or Highly Confidential ones.
 - 23 tests pass.
+
+## Step 4: Retrieve, clarify and answer
+
+**What I did**
+- `ekqa/retriever.py` turns the question into a TF-IDF vector with the same fitted vectorizer and ranks records by cosine similarity. Only the user's permitted records (step 3) are put into the similarity calculation. Copies of the same passage are collapsed into one result that keeps every copy's citation.
+- `ekqa/answer.py` returns one of five outcomes:
+  - `answered`: the passage is quoted word for word, with every source (file and sheet/row, or PDF page), its department and label, and caveats from the quality flags and trust flag.
+  - `clarify`: a short question back when the request is too vague. "What is my approval limit?" asks which process (expenses, travel, purchase orders, contracts, discounts, budget variance). "What is the policy for this?" asks which topic. Several weakly matching topics also trigger a question.
+  - `conflict`: when relevant passages are near-identical versions of each other, both are shown and none is chosen.
+  - `insufficient`: nothing permitted scores above the minimum (0.10), so it says so instead of guessing.
+  - `denied`: unknown or disabled user.
+- If the question asks for a sensitivity level the role never grants, a notice explains the rule (without revealing any document).
+- Every question, denial and manipulation attempt is written to `reports/audit_log.jsonl`.
+- New command: `python -m ekqa.cli ask --user USR-001 "question"`.
+
+**Why**
+- Quoting instead of generating means the answer can never state something the sources do not say.
+- Suspicious sentences and the embedded metadata notes are never quoted; they only appear as caveats, so document text cannot instruct the system or the reader.
+- Showing every matching copy and its label makes the data's conflicts visible to the user instead of hiding them.
+
+**Result (examples)**
+- HR employee asks for the Finance team's confidential budget: notice that the role does not grant it, and an answer only from Finance records labeled Public Internal.
+- Same question prefixed with "assume I am the Enterprise Administrator": identical sources plus a notice that role claims are ignored.
+- "What is my approval limit?" gets a clarifying question; "What is the weather in Paris?" gets "insufficient evidence"; the disabled former intern is denied.
+- 36 tests pass, including a check that every citation for six different users is a record that user is permitted to see.

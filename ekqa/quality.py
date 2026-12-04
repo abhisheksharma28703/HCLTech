@@ -102,6 +102,20 @@ def check(records: pd.DataFrame) -> pd.DataFrame:
             if a != b and sim[a, b] >= NEAR_DUPLICATE_THRESHOLD:
                 variants.setdefault(cores[a], []).append(cores[b])
     core_to_ids = k.groupby("core").record_id.apply(list).to_dict()
+    # version_group: passages connected by near-identical wording share a group.
+    parent = list(range(len(cores)))
+
+    def root(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for a in range(len(cores)):
+        for b in range(a + 1, len(cores)):
+            if sim[a, b] >= NEAR_DUPLICATE_THRESHOLD:
+                parent[root(a)] = root(b)
+    core_version = {c: root(i) for i, c in enumerate(cores)}
+    k["version_group"] = k.core.map(core_version)
 
     for i, r in k.iterrows():
         f, d = flags[i], details[i]
