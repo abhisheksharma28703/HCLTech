@@ -16,7 +16,7 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-The source data is already in `data/raw/` (`IIT_Hackathon_Enterprise_Knowledge.xlsx` and `pdf/Document_01..10.pdf`).
+Copy the source data into `data/raw/` before running: `IIT_Hackathon_Enterprise_Knowledge.xlsx` and `pdf/Document_01.pdf` to `pdf/Document_10.pdf` (from the hackathon's `Usecase.zip` > `Data.zip` > `Data/Raw data/`). The files are not committed because this repository is public and the brief is marked confidential.
 
 ## Run
 
