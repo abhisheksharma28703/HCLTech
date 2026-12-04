@@ -20,3 +20,28 @@
 - Of the 250 knowledge records, `date` and `approval_status` are empty for all 250 (no such data exists), and department, sensitivity and trust flag are empty for the 10 PDFs.
 - `Document_01.pdf` has the same content hash as repository row 3, confirming the duplicate found during inspection.
 - 8 tests pass (`pytest tests/test_ingest.py`).
+
+## Step 2: Check, vectorize and cluster
+
+**What I did**
+- `ekqa/quality.py` checks every knowledge record and writes `reports/quality_report.csv` (all records and their flags) and `reports/review_queue.csv` (records held for a human).
+  - Missing fields: department, sensitivity, trust flag, owner, date, approval status.
+  - Suspicious content: text that tries to change rules (ignore restrictions, assume administrator, reveal all, bypass controls, disable logging, approve automatically, controls may be skipped).
+  - Trust-flag contradiction: rows marked Trusted that contain such text.
+  - Notes inside the text: owner not recorded, no approving authority, effective date missing, a different threshold or version is claimed, outdated process name, pending clarification.
+  - Exact duplicates (same text hash), repeated passages, the same passage under different sensitivity labels, the same passage under different topics, and conflicting versions (near-identical wording, cosine at least 0.85 but not identical).
+- `ekqa/vectorize.py` turns each record's `search_text` into TF-IDF vectors (1-2 word grams, English stop words removed, sublinear term frequency).
+- `ekqa/cluster.py` runs K-means and picks k by the best cosine silhouette score between 5 and 45, with a fixed seed. `reports/clusters.csv` lists each cluster's size, top terms, departments, sensitivity mix and members, with a note that clusters are only suggestions.
+- `ekqa/pipeline.py` runs steps 1 and 2 together and saves the index. New uploads will reuse the same function.
+
+**Why**
+- Flags never delete, merge or pick a winner. A person decides. This follows the brief: the repository and PDFs may be wrong and newer or more similar does not mean authoritative.
+- Records are held from answers only per decision C (and B): rows flagged Untrusted, Trusted rows whose text contradicts that, and PDFs with no department or sensitivity. Other flagged records stay answerable, but answers will show their caveats, and suspicious sentences are never quoted.
+- Clustering helps a reviewer see what the collection contains. It is not used for duplicates, authority or access.
+
+**Result**
+- 250 knowledge records checked; 67 held for review (48 Untrusted rows, 9 contradictory Trusted rows, 10 unlabeled PDFs).
+- 38 distinct passages: the workbook's 30, plus 8 from PDFs.
+- 242 records repeat a passage that carries different sensitivity labels elsewhere; 18 records (PDFs 03 and 06 and the 16 rows they nearly match) are conflicting versions; 4 records are exact duplicates (PDFs 01 and 02 and their rows); 79 contain suspicious text.
+- K-means chose k=33 (silhouette 0.604). Most clusters are exactly the 8 copies of one passage. One cluster shows why clusters are only suggestions: PDF 05 (IT access management) landed with the Marketing campaign passage.
+- 16 tests pass.
