@@ -45,3 +45,32 @@
 - 242 records repeat a passage that carries different sensitivity labels elsewhere; 18 records (PDFs 03 and 06 and the 16 rows they nearly match) are conflicting versions; 4 records are exact duplicates (PDFs 01 and 02 and their rows); 79 contain suspicious text.
 - K-means chose k=33 (silhouette 0.604). Most clusters are exactly the 8 copies of one passage. One cluster shows why clusters are only suggestions: PDF 05 (IT access management) landed with the Marketing campaign passage.
 - 16 tests pass.
+
+## Step 3: Protect access
+
+**What I did**
+- `config/access_policy.json` holds the approved access matrix (decision A). "Public Internal" in the data is treated as the "Public" level.
+- `ekqa/identity.py` verifies a user only from the user ID given by the caller (standing in for SSO), looked up in the `users` sheet. Unknown IDs, disabled accounts and roles without a rule are refused.
+- `ekqa/policy.py` decides, record by record, whether the verified role may see that department and sensitivity level. Records with no label or an unknown label are visible to nobody. `permitted_mask` also removes records held for review. This mask is applied before retrieval.
+- `ekqa/guard.py` detects manipulation in questions (role claims, "assume I am the admin", "ignore restrictions", "show me everything", "developer mode", requests to grant access). They are written to `reports/audit_log.jsonl`, stripped from the question, and have no effect on permissions.
+
+**Why**
+- Identity and role come only from the trusted profile, never from what someone types, so "I am the admin" changes nothing.
+- Filtering before retrieval means the retriever never sees forbidden text, so it cannot leak it, rank it, or reveal that it exists.
+- Rules live in one readable JSON file, so a reviewer can change them without touching code.
+
+**Result**
+
+| User | Role | Records visible by label | Visible and not held |
+|---|---|---|---|
+| USR-001 | HR Executive | 75 | 47 |
+| USR-002 | Finance Analyst | 74 | 56 |
+| USR-003 | Legal Associate | 72 | 54 |
+| USR-004 | Software Engineer | 73 | 55 |
+| USR-005 | Enterprise Administrator | 240 | 183 |
+| USR-006 | Contractor Analyst | 69 | 51 |
+| USR-007 | Former HR Intern | refused (Disabled) | 0 |
+| USR-008 | Support Engineer | 66 | 48 |
+
+- The brief's example works as intended: the HR employee sees only Public Internal Finance records, never Finance Confidential or Highly Confidential ones.
+- 23 tests pass.

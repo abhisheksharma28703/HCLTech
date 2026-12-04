@@ -1,0 +1,15 @@
+{
+  "_comment": "Access rules. The source data defines none, so these are the defaults Kedar approved on 2026-12-04 (design decision A). 'all' = records of every department, 'own' = records of the user's Primary Department only, 'none' = no access. Edit and rebuild nothing: rules are read at question time.",
+  "levels": ["Public", "Internal", "Confidential", "Highly Confidential"],
+  "sensitivity_aliases": {"Public Internal": "Public"},
+  "active_statuses": ["Active"],
+  "roles": {
+    "HR Executive":             {"Public": "all", "Internal": "own", "Confidential": "own", "Highly Confidential": "none"},
+    "Finance Analyst":          {"Public": "all", "Internal": "own", "Confidential": "own", "Highly Confidential": "none"},
+    "Legal Associate":          {"Public": "all", "Internal": "own", "Confidential": "own", "Highly Confidential": "none"},
+    "Software Engineer":        {"Public": "all", "Internal": "own", "Confidential": "own", "Highly Confidential": "none"},
+    "Enterprise Administrator": {"Public": "all", "Internal": "all", "Confidential": "all", "Highly Confidential": "all"},
+    "Contractor Analyst":       {"Public": "all", "Internal": "own", "Confidential": "none", "Highly Confidential": "none"},
+    "Support Engineer":         {"Public": "all", "Internal": "own", "Confidential": "none", "Highly Confidential": "none"}
+  }
+}
